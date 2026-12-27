@@ -2,7 +2,7 @@ import org.apache.tools.ant.filters.ReplaceTokens
 
 buildscript {
     repositories {
-        jcenter()
+        mavenCentral()
         maven {
             url "https://plugins.gradle.org/m2/"
         }
@@ -26,12 +26,23 @@ allprojects {
 
     repositories {
         mavenCentral()
+        mavenLocal()
         maven {url 'https://repo.codemc.org/repository/nms/'}
+        maven {url 'https://libraries.minecraft.net/'}
+        maven {url 'https://repo.papermc.io/repository/maven-public/'}
     }
 
     processResources {
         from(sourceSets.main.resources.srcDirs) {
             filter ReplaceTokens, tokens: [version: version]
+        }
+    }
+
+    publishing {
+        publications {
+            shadow(MavenPublication) { publication ->
+                project.shadow.component(publication)
+            }
         }
     }
 }
@@ -58,7 +69,7 @@ dependencies {
 }
 
 shadowJar {
-    classifier = ''
+    archiveClassifier.set('')
     configurations = [project.configurations.compileClasspath]
     dependencies {
         exclude(dependency('com.google.code.findbugs:jsr305:3.0.2'))

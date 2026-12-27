@@ -86,7 +86,30 @@ public class BiomeMappingAPI implements VersionWrapper{
                 return new Wrapper_1_18_R1();
         }
 
+        if (isModernServer()) {
+            return new Wrapper_Modern();
+        }
+
         throw new RuntimeException("Version " + version + " is not supported!");
+    }
+
+    private static boolean isModernServer() {
+        String bukkitVersion = Bukkit.getBukkitVersion();
+        if (bukkitVersion == null) {
+            return false;
+        }
+        String[] parts = bukkitVersion.split("[.-]");
+        if (parts.length < 2) {
+            return false;
+        }
+        try {
+            int major = Integer.parseInt(parts[0]);
+            int minor = Integer.parseInt(parts[1]);
+            int patch = parts.length >= 3 ? Integer.parseInt(parts[2]) : 0;
+            return major >= 26 || (major == 1 && (minor >= 19 || (minor == 18 && patch >= 2)));
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
     }
 
 }

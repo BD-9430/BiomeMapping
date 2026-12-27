@@ -87,7 +87,11 @@ public enum Biome {
     SNOWY_SLOPES,
     FROZEN_PEAKS,
     JAGGED_PEAKS,
-    STORY_PEAKS;
+    STORY_PEAKS,
+    MANGROVE_SWAMP,
+    DEEP_DARK,
+    CHERRY_GROVE,
+    PALE_GARDEN;
 
     private final int id;
     private final String oldName;

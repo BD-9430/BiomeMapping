@@ -3,6 +3,9 @@ package com.pieterdebot.biomemapping;
 import com.pieterdebot.biomemapping.version.*;
 import org.bukkit.Bukkit;
 
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 public class BiomeMappingAPI implements VersionWrapper{
 
     private static final String v1_8_R3 = "v1_8_R3";
@@ -93,19 +96,21 @@ public class BiomeMappingAPI implements VersionWrapper{
         throw new RuntimeException("Version " + version + " is not supported!");
     }
 
+    private static final Pattern MINECRAFT_VERSION = Pattern.compile("^(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?");
+
     private static boolean isModernServer() {
         String bukkitVersion = Bukkit.getBukkitVersion();
         if (bukkitVersion == null) {
             return false;
         }
-        String[] parts = bukkitVersion.split("[.-]");
-        if (parts.length < 2) {
+        Matcher matcher = MINECRAFT_VERSION.matcher(bukkitVersion);
+        if (!matcher.find()) {
             return false;
         }
         try {
-            int major = Integer.parseInt(parts[0]);
-            int minor = Integer.parseInt(parts[1]);
-            int patch = parts.length >= 3 ? Integer.parseInt(parts[2]) : 0;
+            int major = Integer.parseInt(matcher.group(1));
+            int minor = matcher.group(2) != null ? Integer.parseInt(matcher.group(2)) : 0;
+            int patch = matcher.group(3) != null ? Integer.parseInt(matcher.group(3)) : 0;
             return major >= 26 || (major == 1 && (minor >= 19 || (minor == 18 && patch >= 2)));
         } catch (NumberFormatException ignored) {
             return false;

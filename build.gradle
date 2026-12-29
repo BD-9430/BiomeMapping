@@ -26,10 +26,10 @@ allprojects {
 
     repositories {
         mavenCentral()
-        mavenLocal()
         maven {url 'https://repo.codemc.org/repository/nms/'}
         maven {url 'https://libraries.minecraft.net/'}
         maven {url 'https://repo.papermc.io/repository/maven-public/'}
+        mavenLocal()
     }
 
     processResources {
@@ -37,12 +37,12 @@ allprojects {
             filter ReplaceTokens, tokens: [version: version]
         }
     }
+}
 
-    publishing {
-        publications {
-            shadow(MavenPublication) { publication ->
-                project.shadow.component(publication)
-            }
+publishing {
+    publications {
+        shadow(MavenPublication) { publication ->
+            project.shadow.component(publication)
         }
     }
 }

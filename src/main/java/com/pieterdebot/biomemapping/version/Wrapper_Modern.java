@@ -50,12 +50,9 @@ public class Wrapper_Modern implements VersionWrapper {
         if (newValue == null) {
             throw new IllegalStateException("Could not resolve biome value for " + newBiome);
         }
-        Field valueField = findValueField(oldHolder.getClass(), newValue.getClass());
-        if (valueField == null) {
-            throw new IllegalStateException("Could not locate Holder.Reference value field");
+        if (!bindHolderValue(oldHolder, newValue)) {
+            throw new IllegalStateException("Could not bind biome value for " + oldBiome);
         }
-        valueField.setAccessible(true);
-        valueField.set(oldHolder, newValue);
     }
 
     private static Object resolveBiomeRegistry(Object registryAccess) throws Exception {
@@ -64,21 +61,32 @@ public class Wrapper_Modern implements VersionWrapper {
         if (biomeRegistryKey == null) {
             return null;
         }
-        for (String methodName : new String[]{"lookupOrThrow", "registryOrThrow"}) {
+        Class<?> resourceKeyClass = Class.forName("net.minecraft.resources.ResourceKey");
+        for (String methodName : new String[]{"lookupOrThrow", "registryOrThrow", "lookup", "registry"}) {
+            Method method = findOneArgMethod(registryAccess.getClass(), methodName, resourceKeyClass);
+            if (method == null) {
+                continue;
+            }
             try {
-                Method m = findOneArgMethod(registryAccess.getClass(), methodName);
-                if (m != null) {
-                    return m.invoke(registryAccess, biomeRegistryKey);
+                Object result = method.invoke(registryAccess, biomeRegistryKey);
+                if (result instanceof Optional) {
+                    result = ((Optional<?>) result).orElse(null);
+                }
+                if (result != null) {
+                    return result;
                 }
             } catch (Exception ignored) {
             }
         }
-        for (Method m : registryAccess.getClass().getMethods()) {
-            if (m.getParameterCount() == 1 && m.getParameterTypes()[0].getName().endsWith("ResourceKey")) {
+        for (Method method : registryAccess.getClass().getMethods()) {
+            if (method.getParameterCount() == 1 && method.getParameterTypes()[0].getName().endsWith("ResourceKey")) {
                 try {
-                    Object res = m.invoke(registryAccess, biomeRegistryKey);
-                    if (res != null && res.getClass().getName().contains("Registry")) {
-                        return res;
+                    Object result = method.invoke(registryAccess, biomeRegistryKey);
+                    if (result instanceof Optional) {
+                        result = ((Optional<?>) result).orElse(null);
+                    }
+                    if (result != null && result.getClass().getName().contains("Registry")) {
+                        return result;
                     }
                 } catch (Exception ignored) {
                 }
@@ -92,12 +100,23 @@ public class Wrapper_Modern implements VersionWrapper {
             return registriesClass.getField("BIOME").get(null);
         } catch (ReflectiveOperationException ignored) {
         }
-        for (Field f : registriesClass.getFields()) {
-            if (f.getType().getName().endsWith("ResourceKey") && f.getName().equalsIgnoreCase("biome")) {
-                try {
-                    return f.get(null);
-                } catch (IllegalAccessException ignored) {
+        for (Field field : registriesClass.getFields()) {
+            if (!field.getType().getName().endsWith("ResourceKey")) {
+                continue;
+            }
+            try {
+                Object key = field.get(null);
+                if (key == null) {
+                    continue;
                 }
+                String rendered = String.valueOf(key).toLowerCase(Locale.ROOT);
+                if (field.getName().equalsIgnoreCase("biome")
+                        || rendered.contains("worldgen/biome")
+                        || rendered.endsWith(":biome")
+                        || rendered.contains("minecraft:worldgen/biome")) {
+                    return key;
+                }
+            } catch (IllegalAccessException ignored) {
             }
         }
         return null;
@@ -108,11 +127,12 @@ public class Wrapper_Modern implements VersionWrapper {
         Class<?> registriesClass = Class.forName("net.minecraft.core.registries.Registries");
         Object biomeRegistryKey = findBiomeRegistryKey(registriesClass);
         Object location = createLocation("minecraft", path);
-        for (Method m : resourceKeyClass.getMethods()) {
-            if (m.getParameterCount() == 2 && m.getParameterTypes()[0].equals(resourceKeyClass)
-                    && m.getParameterTypes()[1].isAssignableFrom(location.getClass())
-                    && m.getReturnType().equals(resourceKeyClass)) {
-                return m.invoke(null, biomeRegistryKey, location);
+        for (Method method : resourceKeyClass.getMethods()) {
+            if (method.getParameterCount() == 2
+                    && method.getParameterTypes()[0].equals(resourceKeyClass)
+                    && method.getParameterTypes()[1].isAssignableFrom(location.getClass())
+                    && method.getReturnType().equals(resourceKeyClass)) {
+                return method.invoke(null, biomeRegistryKey, location);
             }
         }
         throw new IllegalStateException("Could not create ResourceKey for " + path);
@@ -126,12 +146,12 @@ public class Wrapper_Modern implements VersionWrapper {
             try {
                 Class<?> locClass = Class.forName(className);
                 try {
-                    Method m = locClass.getMethod("fromNamespaceAndPath", String.class, String.class);
-                    return m.invoke(null, namespace, path);
+                    Method method = locClass.getMethod("fromNamespaceAndPath", String.class, String.class);
+                    return method.invoke(null, namespace, path);
                 } catch (NoSuchMethodException ignored) {
                 }
-                Constructor<?> c = locClass.getConstructor(String.class, String.class);
-                return c.newInstance(namespace, path);
+                Constructor<?> constructor = locClass.getConstructor(String.class, String.class);
+                return constructor.newInstance(namespace, path);
             } catch (ClassNotFoundException ignored) {
             }
         }
@@ -139,36 +159,77 @@ public class Wrapper_Modern implements VersionWrapper {
     }
 
     private static Object resolveHolder(Object registry, Object resourceKey) {
-        for (String methodName : new String[]{"get", "getHolder", "getOrThrow"}) {
-            Method m = findOneArgMethod(registry.getClass(), methodName);
-            if (m != null) {
-                try {
-                    Object res = m.invoke(registry, resourceKey);
-                    if (res instanceof Optional) {
-                        res = ((Optional<?>) res).orElse(null);
-                    }
-                    if (res != null && res.getClass().getName().contains("Holder")) {
-                        return res;
-                    }
-                } catch (Exception ignored) {
+        Class<?> keyClass = resourceKey.getClass();
+        for (String methodName : new String[]{"getHolder", "getHolderOrThrow", "getOrThrow", "get"}) {
+            Method method = findOneArgMethod(registry.getClass(), methodName, keyClass);
+            if (method == null) {
+                method = findOneArgMethod(registry.getClass(), methodName, null);
+            }
+            if (method == null) {
+                continue;
+            }
+            try {
+                Object result = method.invoke(registry, resourceKey);
+                if (result instanceof Optional) {
+                    result = ((Optional<?>) result).orElse(null);
                 }
+                if (result != null && result.getClass().getName().contains("Holder")) {
+                    return result;
+                }
+            } catch (Exception ignored) {
             }
         }
         return null;
     }
 
+    private static boolean bindHolderValue(Object holder, Object newValue) {
+        for (Method method : holder.getClass().getMethods()) {
+            if (method.getParameterCount() != 1) {
+                continue;
+            }
+            if (!method.getName().equals("bindValue")) {
+                continue;
+            }
+            if (!method.getParameterTypes()[0].isInstance(newValue)
+                    && !method.getParameterTypes()[0].isAssignableFrom(newValue.getClass())) {
+                continue;
+            }
+            try {
+                method.invoke(holder, newValue);
+                return true;
+            } catch (Exception ignored) {
+            }
+        }
+        Field valueField = findValueField(holder.getClass(), newValue.getClass());
+        if (valueField == null) {
+            return false;
+        }
+        try {
+            valueField.setAccessible(true);
+            valueField.set(holder, newValue);
+            return true;
+        } catch (IllegalAccessException ignored) {
+            return false;
+        }
+    }
+
     private static Field findValueField(Class<?> holderClass, Class<?> valueClass) {
         Class<?> current = holderClass;
         while (current != null && current != Object.class) {
-            for (Field f : current.getDeclaredFields()) {
-                if (!f.getType().equals(Object.class)
-                        && (f.getType().isAssignableFrom(valueClass) || valueClass.isAssignableFrom(f.getType()))) {
-                    return f;
+            try {
+                Field named = current.getDeclaredField("value");
+                return named;
+            } catch (NoSuchFieldException ignored) {
+            }
+            for (Field field : current.getDeclaredFields()) {
+                if (!field.getType().equals(Object.class)
+                        && (field.getType().isAssignableFrom(valueClass) || valueClass.isAssignableFrom(field.getType()))) {
+                    return field;
                 }
             }
-            for (Field f : current.getDeclaredFields()) {
-                if (f.getType().equals(Object.class) && !f.getName().toLowerCase(Locale.ROOT).contains("key")) {
-                    return f;
+            for (Field field : current.getDeclaredFields()) {
+                if (field.getType().equals(Object.class) && !field.getName().toLowerCase(Locale.ROOT).contains("key")) {
+                    return field;
                 }
             }
             current = current.getSuperclass();
@@ -176,10 +237,14 @@ public class Wrapper_Modern implements VersionWrapper {
         return null;
     }
 
-    private static Method findOneArgMethod(Class<?> clazz, String name) {
-        for (Method m : clazz.getMethods()) {
-            if (m.getName().equals(name) && m.getParameterCount() == 1) {
-                return m;
+    private static Method findOneArgMethod(Class<?> clazz, String name, Class<?> parameterType) {
+        for (Method method : clazz.getMethods()) {
+            if (!method.getName().equals(name) || method.getParameterCount() != 1) {
+                continue;
+            }
+            if (parameterType == null || method.getParameterTypes()[0].isAssignableFrom(parameterType)
+                    || parameterType.isAssignableFrom(method.getParameterTypes()[0])) {
+                return method;
             }
         }
         return null;
@@ -188,9 +253,9 @@ public class Wrapper_Modern implements VersionWrapper {
     private static Object invokeNoArg(Object target, String... names) {
         for (String name : names) {
             try {
-                Method m = target.getClass().getMethod(name);
-                if (m.getParameterCount() == 0) {
-                    return m.invoke(target);
+                Method method = target.getClass().getMethod(name);
+                if (method.getParameterCount() == 0) {
+                    return method.invoke(target);
                 }
             } catch (Exception ignored) {
             }
